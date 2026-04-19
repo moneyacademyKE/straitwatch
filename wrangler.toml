@@ -1,0 +1,11 @@
+name = "oil"
+main = "src/worker.ts"
+compatibility_date = "2024-04-19" # Target recent Workers V8 APIs
+
+# Auto-provision certificates and routing internally
+routes = [
+  { pattern = "oil.moecapital.com", custom_domain = true }
+]
+
+[assets]
+directory = "./dist"

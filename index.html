@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StraitWatch | Iran Conflict Oil Signal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="hero">
+        <div class="hero__eyebrow">Geopolitical pressure monitor</div>
+        <div class="hero__grid">
+          <div class="hero__copy">
+            <p class="hero__kicker">Iran Conflict x Oil Markets</p>
+            <h1>AI-assisted watchtower for whether crude is likely to rise or fall.</h1>
+            <p class="hero__body">
+              Track live Iran-related headlines, Binance crude and Brent futures, Polymarket
+              probabilities, disruption risk, sanctions pressure, and shipping stress in one
+              place. The model surfaces a directional call, confidence, and the logic behind it.
+            </p>
+          </div>
+
+          <div class="hero__signal" id="signalCard">
+            <div class="signal-card__top">
+              <span class="signal-card__label">Current directional signal</span>
+              <span class="signal-card__status" id="signalBadge">Bullish oil</span>
+            </div>
+            <div class="signal-card__headline">
+              <span class="signal-card__arrow" id="signalArrow">↑</span>
+              <div>
+                <div class="signal-card__title" id="signalTitle">Escalation likely supports higher prices</div>
+                <div class="signal-card__confidence">
+                  Confidence <strong id="signalConfidence">74%</strong>
+                </div>
+              </div>
+            </div>
+            <p class="signal-card__thesis" id="signalThesis">
+              Strait-of-Hormuz risk and retaliation probability outweigh current spare-capacity relief.
+            </p>
+            <div class="signal-card__source">Live headlines and analyst notes combined</div>
+          </div>
+        </div>
+      </header>
+
+      <main class="dashboard">
+        <section class="panel panel--market">
+          <div class="panel__header">
+            <div>
+              <p class="panel__eyebrow">Market engine</p>
+              <h2>Directional score</h2>
+            </div>
+            <button class="ghost-button" id="recalculateButton">Refresh live news</button>
+          </div>
+
+          <div class="scoreboard">
+            <article class="score-tile">
+              <span>Escalation</span>
+              <strong id="escalationScore">78</strong>
+            </article>
+            <article class="score-tile">
+              <span>Supply risk</span>
+              <strong id="supplyScore">84</strong>
+            </article>
+            <article class="score-tile">
+              <span>Diplomacy</span>
+              <strong id="diplomacyScore">29</strong>
+            </article>
+            <article class="score-tile">
+              <span>Net pressure</span>
+              <strong id="pressureScore">+41</strong>
+            </article>
+          </div>
+
+          <div class="meter-wrap">
+            <div class="meter">
+              <div class="meter__track"></div>
+              <div class="meter__fill" id="pressureMeter"></div>
+            </div>
+            <div class="meter__labels">
+              <span>Oil down</span>
+              <span>Balanced</span>
+              <span>Oil up</span>
+            </div>
+          </div>
+
+          <div class="driver-list" id="driverList"></div>
+        </section>
+
+        <section class="panel panel--feed">
+          <div class="panel__header">
+            <div>
+              <p class="panel__eyebrow">Catalyst intake</p>
+              <h2>Live news</h2>
+              <p class="panel__subtle">Google News RSS refreshes every 5 minutes with Iran, Hormuz, crude, shipping, tanker, and sanctions coverage.</p>
+            </div>
+            <span class="pulse-pill" id="newsStatus">Connecting to live feed</span>
+          </div>
+
+          <div class="feed" id="feed"></div>
+        </section>
+
+        <section class="panel panel--binance">
+          <div class="panel__header">
+            <div>
+              <p class="panel__eyebrow">Exchange tape</p>
+              <h2>Binance oil futures</h2>
+              <p class="panel__subtle">
+                Live CLUSDT crude oil and BZUSDT Brent crude perpetual pricing from Binance's public futures feed.
+              </p>
+            </div>
+            <span class="pulse-pill" id="binanceStatus">Waiting for Binance</span>
+          </div>
+
+          <div class="market-stack" id="binanceList"></div>
+        </section>
+
+        <section class="panel panel--polymarket">
+          <div class="panel__header">
+            <div>
+              <p class="panel__eyebrow">Prediction tape</p>
+              <h2>Polymarket odds</h2>
+              <p class="panel__subtle">
+                Active markets matching Strait of Hormuz, Iran, and oil tanker queries, pulled from Polymarket's public Gamma search.
+              </p>
+            </div>
+            <span class="pulse-pill" id="polymarketStatus">Waiting for Polymarket</span>
+          </div>
+
+          <div class="market-stack" id="polymarketList"></div>
+        </section>
+
+        <section class="panel panel--maritime">
+          <div class="panel__header">
+            <div>
+              <p class="panel__eyebrow">Chokepoint watch</p>
+              <h2>Strait of Hormuz — Maritime intelligence</h2>
+              <p class="panel__subtle">
+                Live incident reports and shipping security updates from gCaptain, the world's primary maritime news source. Click any card to expand the full field report.
+              </p>
+            </div>
+            <span class="pulse-pill" id="maritimeStatus">Loading maritime data</span>
+          </div>
+
+          <div class="feed" id="maritimeList"></div>
+        </section>
+
+        <section class="panel panel--controls">
+          <div class="panel__header">
+            <div>
+              <p class="panel__eyebrow">AI workspace</p>
+              <h2>Analyst controls</h2>
+            </div>
+          </div>
+
+          <form id="eventForm" class="event-form">
+            <label>
+              Headline
+              <input id="headlineInput" name="headline" type="text" value="Iran threatens shipping corridor after regional strike" />
+            </label>
+
+            <label>
+              What happened
+              <textarea id="summaryInput" name="summary" rows="5">Military rhetoric intensified, shipping insurers raised risk language, and traders started pricing a wider disruption premium into crude.</textarea>
+            </label>
+
+            <div class="field-grid">
+              <label>
+                Severity
+                <input id="severityInput" name="severity" type="range" min="0" max="100" value="79" />
+              </label>
+              <label>
+                Supply disruption risk
+                <input id="supplyInput" name="supply" type="range" min="0" max="100" value="83" />
+              </label>
+              <label>
+                De-escalation probability
+                <input id="diplomacyInput" name="diplomacy" type="range" min="0" max="100" value="26" />
+              </label>
+            </div>
+
+            <label>
+              AI analysis prompt
+              <textarea id="promptInput" name="prompt" rows="4">Analyze this Iran-related event for crude oil direction. Explain whether the event increases or decreases near-term oil prices, cite supply, shipping, sanctions, and retaliation channels, then output a directional verdict and confidence.</textarea>
+            </label>
+
+            <div class="button-row">
+              <button type="submit" class="primary-button">Add catalyst</button>
+              <button type="button" class="ghost-button" id="demoButton">Load demo escalation</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel panel--analysis">
+          <div class="panel__header">
+            <div>
+              <p class="panel__eyebrow">Model output</p>
+              <h2>Gemini analysis</h2>
+            </div>
+            <span class="pulse-pill" id="analysisStatus">Gemini pending</span>
+          </div>
+
+          <div class="analysis-box">
+            <div class="analysis-summary">
+              <div class="analysis-summary__meta">
+                <span id="analysisModel">v1beta/models/gemini-3.1-flash-lite-preview</span>
+                <span id="analysisVerdict">Waiting for live analysis</span>
+              </div>
+              <p id="analysisText">
+                Base case remains bullish for oil because market participants usually react fastest to
+                disruption probabilities around shipping lanes and export infrastructure.
+              </p>
+            </div>
+            <ul class="analysis-points" id="analysisPoints"></ul>
+            <p class="analysis-caveat" id="analysisCaveat">The local signal is still available as a fallback.</p>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
