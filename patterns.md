@@ -1,4 +1,22 @@
-# Geopolitical Analysis Patterns
+# StraitWatch Geopolitical Analysis Patterns
+
+## 🏛️ Pure Logic Edge (AaronDB / Datalog Pattern)
+Instead of hardcoding "If-Else" rules for geopolitical severity, represent the world as a Datalog fact base asserted at the Edge.
+
+- **Storage**: Cloudflare D1 (`facts` table).
+- **Engine**: `@criticalinsight/aarondb-edge`.
+- **Flow**: `Scrape -> Gemini Fact Extraction -> D1 Transaction -> Edge Rehydration -> Datalog Query`.
+- **Hickey Check**: De-complects "Knowledge" (the Fact Base) from "Processing" (the Worker logic). Facts are immutable EAVT triples.
+
+## 🧊 Durable Edge Cache (KV Projection Pattern)
+Replace opportunistic edge caches with durable KV projections to ensure global "Situation Room" consistency.
+
+- **Problem**: The standard Cache API is ephemeral and local to an edge node. For critical intelligence, inconsistent data across nodes creates "reality friction."
+- **Solution**: Use Cloudflare KV as the primary cache store for structured API responses.
+- **Pattern**: `GET -> KV Check -> MISS -> Fetch/Scrape -> KV PUT (with TTL) -> Respond`.
+- **Benefit**: Guarantees that every analyst across the globe sees the exact same "Strategic Reality" at any given second.
+
+---
 
 ## Pure State Reducer (Functional Core, Imperative Shell)
 **Problem**: Even with separated View logic, application shell files (e.g. `main.ts`) often become "complected" with implicit state mutation and async I/O bugs tightly coupled to user interactions.

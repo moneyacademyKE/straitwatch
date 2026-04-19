@@ -61,12 +61,16 @@ export function renderDrivers(drivers: Driver[]): string {
   `).join("");
 }
 
-export function renderFeed(events: MarketEvent[]): string {
+export function renderFeed(events: MarketEvent[], allFacts: any[] = []): string {
   if (!events || events.length === 0) {
     return `<article class="feed-item feed-item--empty"><p class="feed-item__summary">No events loaded.</p></article>`;
   }
 
-  return events.map(e => `
+  return events.map(e => {
+    // Cross-reference facts for this specific article
+    const articleFacts = allFacts.filter(f => f.entity === e.id);
+
+    return `
     <details class="feed-item feed-item--${e.origin}" data-tone="${e.tone}">
       <summary class="feed-item__summary-interactive" style="cursor: pointer; list-style: none;">
         <div class="feed-item__meta">
@@ -81,12 +85,70 @@ export function renderFeed(events: MarketEvent[]): string {
       
       <div class="feed-item__content" style="margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 1rem;">
         <p class="feed-item__summary" style="line-height: 1.6;">${escapeHtml(e.summary)}</p>
+        
+        ${articleFacts.length > 0 ? `
+        <div class="article-evidence">
+          ${articleFacts.map(f => `<span class="article-evidence__tag">#${escapeHtml(f.attribute.replace(':sw/', ''))}: ${escapeHtml(f.value)}</span>`).join('')}
+        </div>
+        ` : ''}
+
         <div class="feed-item__footer" style="margin-top: 1rem;">
           <span>Severity ${e.severity} &middot; Supply ${e.supply} &middot; Diplomacy ${e.diplomacy}</span>
         </div>
       </div>
     </details>
-  `).join("");
+  `;}).join("");
+}
+
+export function renderFactsSummary(facts: any[]): string {
+  if (!facts || facts.length === 0) {
+    return `<p class="tg-empty">The Evidence Bureau is currently empty. Synchronizing edge fact base...</p>`;
+  }
+
+  // Deduplicate and group by entity
+  const grouped = facts.reduce((acc, f) => {
+    if (!acc[f.entity]) acc[f.entity] = [];
+    acc[f.entity].push(f);
+    return acc;
+  }, {} as Record<string, any[]>);
+
+  const entries = Object.entries(grouped).slice(0, 15);
+
+  return `
+    <table class="fact-table">
+      <thead>
+        <tr>
+          <th>Entity / Assertion</th>
+          <th>Attributes</th>
+          <th>Tx</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${entries.map(([eid, fList]) => {
+          const headline = fList.find(f => f.attribute === ":sw/headline")?.value || eid;
+          const actor = fList.find(f => f.attribute === ":sw/actor")?.value;
+          const action = fList.find(f => f.attribute === ":sw/action")?.value;
+          const signal = fList.find(f => f.attribute === ":sw/signal")?.value;
+          const txId = fList[0]?.tx;
+
+          return `
+            <tr>
+              <td>
+                <div style="font-weight:700; color:#fff; font-family:var(--font-main); margin-bottom:4px;">${escapeHtml(headline)}</div>
+                <div style="opacity:0.5; font-size:10px;">ID: ${escapeHtml(eid)}</div>
+              </td>
+              <td>
+                ${actor ? `<span class="fact-badge fact-badge--actor">${escapeHtml(actor)}</span>` : ''}
+                ${action ? `<span class="fact-badge fact-badge--action">${escapeHtml(action)}</span>` : ''}
+                <span class="fact-sentiment fact-sentiment--${signal || 'neutral'}">${escapeHtml(signal || 'neutral')}</span>
+              </td>
+              <td style="opacity:0.6; font-size:10px;">${txId}</td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    </table>
+  `;
 }
 
 export function renderBinanceMarkets(markets: any[]): string {
@@ -152,3 +214,34 @@ export function renderMaritimeIncidents(incidents: any[]): string {
     </details>
   `).join("");
 }
+
+// --- Telegram Channel Posts Grid ---
+// Renders a 2-row × auto-fill column grid of Telegram post cards.
+export function renderTelegramPosts(posts: any[]): string {
+  if (!posts || posts.length === 0) {
+    return `<p class="tg-empty">No relevant channel posts yet — the bot is monitoring for oil, Iran, Hormuz, and energy signals.</p>`;
+  }
+
+  return `<div class="tg-grid">${posts.map(p => {
+    const preview = p.text.length > 280 ? p.text.slice(0, 277) + "…" : p.text;
+    // Tone heuristic: edited posts are notable; urgency keywords → bull/bear
+    const hasBullish = /attack|seiz|block|missile|strike|escalat/i.test(p.text);
+    const hasBearish = /ceasefire|deal|easing|de-escalat|calm/i.test(p.text);
+    const tone = hasBullish ? "bull" : hasBearish ? "bear" : "neutral";
+
+    return `
+      <article class="tg-card" data-tone="${tone}">
+        <div class="tg-card__header">
+          <span class="tg-card__channel">📡 ${escapeHtml(p.chatUsername || p.chatTitle)}</span>
+          <div class="tg-card__meta">
+            ${p.isEdited ? `<span class="tg-card__edited">edited</span>` : ""}
+            <span class="tg-card__time">${formatRelativeTime(p.date)}</span>
+          </div>
+        </div>
+        <p class="tg-card__text">${escapeHtml(preview)}</p>
+        ${p.link ? `<a class="tg-card__link" href="${escapeAttribute(p.link)}" target="_blank" rel="noreferrer">Open in Telegram →</a>` : ""}
+      </article>
+    `;
+  }).join("")}</div>`;
+}
+

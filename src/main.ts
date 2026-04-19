@@ -16,6 +16,7 @@ const LIVE_CACHE_KEY = "straitwatch-live-cache-v1";
 const BINANCE_CACHE_KEY = "straitwatch-binance-cache-v1";
 const POLYMARKET_CACHE_KEY = "straitwatch-polymarket-cache-v1";
 const MARITIME_CACHE_KEY = "straitwatch-maritime-cache-v1";
+const TELEGRAM_CACHE_KEY = "straitwatch-telegram-cache-v1";
 const GEMINI_MODEL_PATH = "v1beta/models/gemini-3.1-flash-lite-preview";
 
 // --- State ---
@@ -62,7 +63,11 @@ const elements = {
   polymarketStatus: document.querySelector("#polymarketStatus")!,
   polymarketList: document.querySelector("#polymarketList")!,
   maritimeStatus: document.querySelector("#maritimeStatus")!,
-  maritimeList: document.querySelector("#maritimeList")!
+  maritimeList: document.querySelector("#maritimeList")!,
+  telegramStatus: document.querySelector("#telegramStatus")!,
+  telegramList: document.querySelector("#telegramList")!,
+  factsStatus: document.querySelector("#factsStatus")!,
+  factsList: document.querySelector("#factsList")!
 };
 
 // --- Utilities ---
@@ -72,6 +77,8 @@ import {
   renderBinanceMarkets,
   renderPolymarketMarkets,
   renderMaritimeIncidents,
+  renderTelegramPosts,
+  renderFactsSummary,
   formatRelativeTime,
   clamp,
   escapeHtml
@@ -131,6 +138,24 @@ async function fetchMaritimeHormuz(): Promise<any> {
   return res.json();
 }
 
+async function fetchTelegramFeed(): Promise<any> {
+  const res = await fetch("/api/telegram/feed");
+  return res.json();
+}
+
+async function fetchFacts(): Promise<any> {
+  // Query all facts for the global dashboard view
+  const res = await fetch("/api/intelligence/query", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      find: ["?e", "?a", "?v", "?tx"],
+      where: [["?e", "?a", "?v", "?tx"]]
+    })
+  });
+  return res.json();
+}
+
 async function requestGeminiAnalysis(events: MarketEvent[], signal: MarketSignal, binanceMarkets: any[], polymarketMarkets: any[]): Promise<GeminiAnalysis> {
   const res = await fetch("/api/gemini/analyze", {
     method: "POST",
@@ -148,7 +173,51 @@ function saveCachedFeed<T>(key: string, items: T[]): void {
 
 function loadCachedFeed<T>(key: string): { fetchedAt: string, items: T[] } | null {
   const raw = localStorage.getItem(key);
-  return raw ? JSON.parse(raw) : null;
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function hydrateFromCache(): void {
+  const live = loadCachedFeed<MarketEvent>(LIVE_CACHE_KEY);
+  const binance = loadCachedFeed<any>(BINANCE_CACHE_KEY);
+  const polymarket = loadCachedFeed<any>(POLYMARKET_CACHE_KEY);
+  const maritime = loadCachedFeed<any>(MARITIME_CACHE_KEY);
+  const telegram = loadCachedFeed<any>(TELEGRAM_CACHE_KEY);
+
+  const payload: any = {};
+  if (live) {
+    payload.liveEvents = live.items;
+    payload.lastFetchedAt = new Date(live.fetchedAt);
+    payload.liveStatus = "ready";
+  }
+  if (binance) {
+    payload.binanceMarkets = binance.items;
+    payload.binanceUpdatedAt = new Date(binance.fetchedAt);
+    payload.binanceStatus = "ready";
+  }
+  if (polymarket) {
+    payload.polymarketMarkets = polymarket.items;
+    payload.polymarketUpdatedAt = new Date(polymarket.fetchedAt);
+    payload.polymarketStatus = "ready";
+  }
+  if (maritime) {
+    payload.maritimeIncidents = maritime.items;
+    payload.maritimeUpdatedAt = new Date(maritime.fetchedAt);
+    payload.maritimeStatus = "ready";
+  }
+  if (telegram) {
+    payload.telegramPosts = telegram.items;
+    payload.telegramUpdatedAt = new Date(telegram.fetchedAt);
+    payload.telegramStatus = "ready";
+  }
+
+  if (Object.keys(payload).length > 0) {
+    dispatch({ type: "HYDRATE_STATE", payload });
+  }
 }
 
 // --- Rendering ---
@@ -172,6 +241,16 @@ function renderApp(): void {
   if (elements.maritimeStatus) {
     elements.maritimeStatus.textContent = state.maritimeStatus === "loading" ? "Scanning maritime feeds..." :
                                           state.maritimeUpdatedAt ? `Updated ${formatRelativeTime(state.maritimeUpdatedAt)}` : "Maritime intelligence";
+  }
+
+  if (elements.telegramStatus) {
+    elements.telegramStatus.textContent = state.telegramStatus === "loading" ? "Scanning telegram feeds..." :
+                                          state.telegramUpdatedAt ? `Updated ${formatRelativeTime(state.telegramUpdatedAt)}` : "Channel intelligence";
+  }
+
+  if (elements.factsStatus) {
+    elements.factsStatus.textContent = state.factsStatus === "loading" ? "Synchronizing fact base..." :
+                                       state.factsUpdatedAt ? `Updated ${formatRelativeTime(state.factsUpdatedAt)}` : "Evidence Bureau";
   }
 
   // Signal Card — use Gemini result if available, else compute locally from signal
@@ -198,12 +277,14 @@ function renderApp(): void {
 
   // Feed & Lists
   elements.driverList.innerHTML = renderDrivers(signal.drivers);
-  elements.feed.innerHTML = renderFeed(combinedEvents);
+  elements.feed.innerHTML = renderFeed(combinedEvents, state.facts);
 
   // Markets
   elements.binanceList.innerHTML = renderBinanceMarkets(state.binanceMarkets);
   elements.polymarketList.innerHTML = renderPolymarketMarkets(state.polymarketMarkets);
   elements.maritimeList.innerHTML = renderMaritimeIncidents(state.maritimeIncidents ?? []);
+  elements.telegramList.innerHTML = renderTelegramPosts(state.telegramPosts ?? []);
+  elements.factsList.innerHTML = renderFactsSummary(state.facts ?? []);
 
   // Analysis
   if (state.analysisResult) {
@@ -223,6 +304,7 @@ async function refreshLiveNews() {
       type: "LIVE_NEWS_FETCH_SUCCESS", 
       payload: { events: articles, timestamp: new Date() } 
     });
+    saveCachedFeed(LIVE_CACHE_KEY, articles);
   } catch (e) {
     dispatch({ type: "LIVE_NEWS_FETCH_ERROR", payload: (e as Error).message });
   }
@@ -236,6 +318,8 @@ async function refreshMarkets() {
       type: "MARKETS_FETCH_SUCCESS",
       payload: { binance: b, polymarket: p }
     });
+    saveCachedFeed(BINANCE_CACHE_KEY, b.markets || []);
+    saveCachedFeed(POLYMARKET_CACHE_KEY, p.markets || []);
   } catch (e) {
     dispatch({ type: "MARKETS_FETCH_ERROR", payload: (e as Error).message });
   }
@@ -268,14 +352,42 @@ async function refreshMaritime() {
   try {
     const data = await fetchMaritimeHormuz();
     dispatch({ type: "MARITIME_FETCH_SUCCESS", payload: { incidents: data.incidents ?? [], fetchedAt: data.fetchedAt } });
+    saveCachedFeed(MARITIME_CACHE_KEY, data.incidents ?? []);
   } catch {
     dispatch({ type: "MARITIME_FETCH_ERROR", payload: "Maritime feed unavailable" });
   }
 }
 
+async function refreshTelegram() {
+  if (elements.telegramStatus) elements.telegramStatus.textContent = "Scanning telegram feeds...";
+  try {
+    const data = await fetchTelegramFeed();
+    dispatch({ type: "TELEGRAM_FETCH_SUCCESS", payload: { posts: data.posts ?? [], fetchedAt: data.fetchedAt } });
+    saveCachedFeed(TELEGRAM_CACHE_KEY, data.posts ?? []);
+  } catch {
+    dispatch({ type: "TELEGRAM_FETCH_ERROR", payload: "Telegram feed unavailable" });
+  }
+}
+
+async function refreshFacts() {
+  dispatch({ type: "FACTS_FETCH_START" });
+  try {
+    const data = await fetchFacts();
+    dispatch({ type: "FACTS_FETCH_SUCCESS", payload: { facts: data.results ?? [], fetchedAt: new Date().toISOString() } });
+  } catch {
+    dispatch({ type: "FACTS_FETCH_ERROR", payload: "Fact bureau offline" });
+  }
+}
+
+hydrateFromCache();
 refreshLiveNews();
 refreshMarkets();
 refreshMaritime();
+refreshTelegram();
+refreshFacts();
+
 setInterval(refreshLiveNews, NEWS_REFRESH_MS);
 setInterval(refreshMarkets, MARKET_REFRESH_MS);
 setInterval(refreshMaritime, 5 * 60 * 1000);
+setInterval(refreshTelegram, 5 * 60 * 1000);
+setInterval(refreshFacts, 5 * 60 * 1000);

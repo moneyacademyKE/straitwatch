@@ -9,3 +9,12 @@ routes = [
 
 [assets]
 directory = "./dist"
+
+[[kv_namespaces]]
+binding = "STRAITWATCH_KV"
+id = "PASTE_YOUR_KV_NAMESPACE_ID_HERE"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "aaronclaw-aarondb"
+database_id = "f282eb3a-07f7-4a2c-bfeb-13dbbcf63385"

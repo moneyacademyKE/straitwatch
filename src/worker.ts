@@ -1,7 +1,13 @@
+import { AaronDB, ref, Assert, Retract, TxOp, to_query, where, v, s, newQuery, new_state, new_datom, insert_eavt, insert_aevt, All } from "@criticalinsight/aarondb-edge";
+import { SW_SCHEMA, factToOps, ExtractedFactSchema } from "./domain/facts";
+
 export interface Env {
   GEMINI_API_KEY: string;
   JIRA_API_TOKEN: string;
   JIRA_DOMAIN: string;
+  TELEGRAM_BOT_TOKEN: string;
+  STRAITWATCH_KV: KVNamespace;
+  DB: D1Database;
   ASSETS: { fetch: (req: Request) => Promise<Response> };
 }
 
@@ -18,6 +24,110 @@ function parseOptionalNumber(value: unknown): number | null {
 function toStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+}
+
+// ==== Cache Helpers (Cloudflare Edge) ====
+// ==== KV Cache Helpers (Durable Edge) ====
+
+async function getCache(request: Request, env: Env): Promise<Response | null> {
+  const url = new URL(request.url);
+  const cacheKey = `cache:${url.pathname}${url.search}`;
+  const data = await env.STRAITWATCH_KV.get(cacheKey, 'json');
+  if (data) {
+    return new Response(JSON.stringify(data), {
+      headers: { "Content-Type": "application/json", "X-KV-Cache": "HIT" }
+    });
+  }
+  return null;
+}
+
+async function putCache(request: Request, response: Response, env: Env, ttlSeconds: number = 300): Promise<void> {
+  const url = new URL(request.url);
+  const cacheKey = `cache:${url.pathname}${url.search}`;
+  const data = await response.clone().json();
+  await env.STRAITWATCH_KV.put(cacheKey, JSON.stringify(data), { expirationTtl: ttlSeconds });
+}
+
+// ==== AaronDB / D1 Logic ====
+
+const AGENT_ID = "straitwatch_global";
+
+async function rehydrateAaronDB(env: Env): Promise<AaronDB> {
+  const db = new AaronDB();
+  
+  // Fetch established facts from D1
+  // We limit to most recent 500 facts to ensure snappy cold starts
+  const { results } = await env.DB.prepare(
+      "SELECT * FROM facts WHERE agent_id = ? ORDER BY tx ASC, tx_index ASC LIMIT 500"
+  ).bind(AGENT_ID).all();
+
+  for (const row of results as any[]) {
+      const val = JSON.parse(row.value);
+      const op = row.operation === 1 ? Assert : Retract;
+      const datom = new_datom(ref(row.entity), row.attribute, val, row.tx, row.tx_index, op);
+
+      db.db.eavt = insert_eavt(db.db.eavt, datom, All);
+      db.db.aevt = insert_aevt(db.db.aevt, datom, All);
+  }
+
+  return db;
+}
+
+async function persistFacts(env: Env, ops: TxOp[], txId: number): Promise<void> {
+  // Batch insert into D1
+  const stmt = env.DB.prepare(
+      "INSERT INTO facts (agent_id, entity, attribute, value, tx, tx_index, valid_time, operation) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+  );
+  
+  const batch = ops.map(op => {
+      const opId = op.op instanceof Assert ? 1 : 0;
+      const eId = op.e[0]; // entities are wrapped in EntityId CustomType
+      const val = JSON.stringify(op.v);
+      return stmt.bind(AGENT_ID, eId, op.a, val, txId, 0, 0, opId);
+  });
+
+  await env.DB.batch(batch);
+}
+
+// ==== AaronDB / D1 Logic ====
+
+const AGENT_ID = "straitwatch_global";
+
+async function rehydrateAaronDB(env: Env): Promise<AaronDB> {
+  const db = new AaronDB();
+  
+  // Fetch established facts from D1
+  // We limit to most recent 500 facts to ensure snappy cold starts
+  const { results } = await env.DB.prepare(
+      "SELECT * FROM facts WHERE agent_id = ? ORDER BY tx ASC, tx_index ASC LIMIT 500"
+  ).bind(AGENT_ID).all();
+
+  for (const row of results as any[]) {
+      const val = JSON.parse(row.value);
+      const op = row.operation === 1 ? Assert : Retract;
+      const datom = new_datom(ref(row.entity), row.attribute, val, row.tx, row.tx_index, op);
+
+      db.db.eavt = insert_eavt(db.db.eavt, datom, All);
+      db.db.aevt = insert_aevt(db.db.aevt, datom, All);
+  }
+
+  return db;
+}
+
+async function persistFacts(env: Env, ops: TxOp[], txId: number): Promise<void> {
+  // Batch insert into D1
+  const stmt = env.DB.prepare(
+      "INSERT INTO facts (agent_id, entity, attribute, value, tx, tx_index, valid_time, operation) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+  );
+  
+  const batch = ops.map(op => {
+      const opId = op.op instanceof Assert ? 1 : 0;
+      const eId = op.e[0]; // entities are wrapped in EntityId CustomType
+      const val = JSON.stringify(op.v);
+      return stmt.bind(AGENT_ID, eId, op.a, val, txId, 0, 0, opId);
+  });
+
+  await env.DB.batch(batch);
 }
 
 // ==== Endpoints ====
@@ -84,7 +194,10 @@ async function scrapeArticle(url: string): Promise<string> {
   }
 }
 
-async function handleNewsFullText(): Promise<Response> {
+async function handleNewsFullText(request: Request, env: Env): Promise<Response> {
+  const cached = await getCache(request);
+  if (cached) return cached;
+
   const allEvents: any[] = [];
 
   const feedResults = await Promise.allSettled(RSS_FEEDS.map(async (feed) => {
@@ -149,15 +262,61 @@ async function handleNewsFullText(): Promise<Response> {
       url: item.link,
     };
   }));
-
+                   
   const events = enriched
     .map(r => r.status === "fulfilled" ? r.value : null)
     .filter(Boolean);
 
-  return new Response(JSON.stringify(events), {
+  const res = new Response(JSON.stringify(events), {
     status: 200,
-    headers: { "Content-Type": "application/json" },
+    headers: { 
+      "Content-Type": "application/json",
+      "Cache-Control": "s-maxage=300" // Cache for 5 minutes at the Edge
+    },
   });
+
+  await putCache(request, res);
+
+  // Background: Fact Extraction using Gemini
+  // We do this out-of-band to keep the response fast
+  if (env.GEMINI_API_KEY && events.length > 0) {
+      try {
+          const topEvents = events.slice(0, 5);
+          const prompt = `Extract geopolitical facts from these news events. Output a JSON array of objects matching the schema: {id, headline, severity, source, actor, action, sentiment, signal, timestamp}. 
+          Actors: Iran, USA, Israel, OPEC, etc. 
+          Signals: bullish, bearish, neutral. 
+          News:\n${JSON.stringify(topEvents)}`;
+
+          const analysisRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${env.GEMINI_API_KEY}`, {
+              method: "POST",
+              body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+          });
+          const raw = await analysisRes.json() as any;
+          const text = raw.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+          const jsonMatch = text.match(/\[.*\]/s);
+          if (jsonMatch) {
+              const extracted = JSON.parse(jsonMatch[0]);
+              const db = await rehydrateAaronDB(env);
+              const allOps: TxOp[] = [];
+              extracted.forEach((ef: any) => {
+                  try {
+                      allOps.push(...factToOps(ef));
+                  } catch (e) {
+                      console.error("Fact mapping error", e);
+                  }
+              });
+              if (allOps.length > 0) {
+                  const txId = db.transact(allOps);
+                  await persistFacts(env, allOps, txId);
+                  console.log(`Successfully persisted ${allOps.length} facts to D1`);
+              }
+          }
+      } catch (err) {
+          console.error("Fact extraction failed", err);
+      }
+  }
+
+  return res;
 }
 
 async function handleGeminiAnalyze(request: Request, env: Env): Promise<Response> {
@@ -234,7 +393,10 @@ async function handleGeminiAnalyze(request: Request, env: Env): Promise<Response
   }), { status: 200, headers: { "Content-Type": "application/json" } });
 }
 
-async function handleBinanceOil(): Promise<Response> {
+async function handleBinanceOil(request: Request, env: Env): Promise<Response> {
+  const cached = await getCache(request, env);
+  if (cached) return cached;
+
   const BINANCE_OIL_CONTRACTS = [{ symbol: "CLUSDT", label: "Crude oil", type: "TradFi perpetual" }, { symbol: "BZUSDT", label: "Brent crude", type: "TradFi perpetual" }];
   const fetchedAt = new Date().toISOString();
   const warnings: string[] = [];
@@ -264,10 +426,22 @@ async function handleBinanceOil(): Promise<Response> {
     return acc;
   }, []);
 
-  return new Response(JSON.stringify({ fetchedAt, markets, warnings }), { status: 200, headers: { "Content-Type": "application/json" } });
+  const res = new Response(JSON.stringify({ fetchedAt, markets, warnings }), { 
+    status: 200, 
+    headers: { 
+      "Content-Type": "application/json",
+      "Cache-Control": "s-maxage=60" // Cache for 1 minute at the Edge
+    } 
+  });
+  
+  await putCache(request, res, env, 60);
+  return res;
 }
 
-async function handlePolymarketMarkets(): Promise<Response> {
+async function handlePolymarketMarkets(request: Request, env: Env): Promise<Response> {
+  const cached = await getCache(request, env);
+  if (cached) return cached;
+
   const TARGETS = ["Strait of Hormuz", "Iran", "oil tanker"];
   const marketsByCondition = new Map<string, any>();
   const warnings: string[] = [];
@@ -314,7 +488,17 @@ async function handlePolymarketMarkets(): Promise<Response> {
 
   results.forEach(r => { if (r.status === "rejected") warnings.push("Polymarket degraded"); });
   const markets = Array.from(marketsByCondition.values()).sort((a, b) => b.liquidity - a.liquidity).slice(0, 4);
-  return new Response(JSON.stringify({ fetchedAt, markets, warnings }), { status: 200, headers: { "Content-Type": "application/json" } });
+  
+  const res = new Response(JSON.stringify({ fetchedAt, markets, warnings }), { 
+    status: 200, 
+    headers: { 
+      "Content-Type": "application/json",
+      "Cache-Control": "s-maxage=300" // Cache for 5 minutes
+    } 
+  });
+  
+  await putCache(request, res, env, 300);
+  return res;
 }
 
 // ==== Maritime Data: Strait of Hormuz ====
@@ -328,7 +512,10 @@ const MARITIME_FEEDS = [
 
 const MARITIME_KEYWORDS = /hormuz|strait|tanker|irgc|iran.*ship|ship.*iran|persian gulf|naval|seizure|seized|blockade|passage|transit|vessel.*fire|fired.*vessel/i;
 
-async function handleMaritimeHormuz(): Promise<Response> {
+async function handleMaritimeHormuz(request: Request, env: Env): Promise<Response> {
+  const cached = await getCache(request, env);
+  if (cached) return cached;
+
   const fetchedAt = new Date().toISOString();
 
   const feedResults = await Promise.allSettled(MARITIME_FEEDS.map(async (feed) => {
@@ -381,13 +568,102 @@ async function handleMaritimeHormuz(): Promise<Response> {
     .map(r => r.status === "fulfilled" ? r.value : null)
     .filter(Boolean);
 
-  return new Response(JSON.stringify({ fetchedAt, incidents: data }), {
+  const res = new Response(JSON.stringify({ fetchedAt, incidents: data }), {
     status: 200,
-    headers: { "Content-Type": "application/json" },
+    headers: { 
+      "Content-Type": "application/json",
+      "Cache-Control": "s-maxage=300" // Cache for 5 minutes
+    },
   });
+
+  await putCache(request, res, env, 300);
+  return res;
 }
 
-// ==== Main Worker Interface ====
+// ==== Telegram Channel Intelligence ====
+
+// Keywords to decide if a Telegram channel post is relevant to the dashboard
+const TELEGRAM_KEYWORDS = /oil|crude|brent|wti|opec|barrel|iran|iranian|hormuz|strait|tanker|sanctions|petroleum|energy|irgc|blockade|shipping|maritime|chokepoint|refinery|pipeline|escalat|missile|attack|seizure|seized|naval|geopolit/i;
+
+async function handleTelegramFeed(request: Request, env: Env): Promise<Response> {
+  const cached = await getCache(request, env);
+  if (cached) return cached;
+
+  if (!env.TELEGRAM_BOT_TOKEN) {
+    return new Response(JSON.stringify({ error: "TELEGRAM_BOT_TOKEN not configured" }), { status: 500 });
+  }
+
+  // Poll the Telegram Bot API for the most recent updates.
+  // We request channel_post and edited_channel_post types only.
+  // We do NOT send an offset, so the same pending batch is served on every call
+  // (the queue is not consumed). This is correct for a read-only dashboard.
+  const tgRes = await fetch(
+    `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getUpdates?limit=100&allowed_updates=["channel_post","edited_channel_post"]`,
+    { headers: { "Accept": "application/json" } }
+  );
+
+  if (!tgRes.ok) {
+    return new Response(JSON.stringify({ error: `Telegram API ${tgRes.status}` }), { status: 502 });
+  }
+
+  const data = await tgRes.json() as any;
+  if (!data.ok) {
+    return new Response(JSON.stringify({ error: data.description ?? "Telegram error" }), { status: 502 });
+  }
+
+  const fetchedAt = new Date().toISOString();
+  const seen = new Set<string>();
+
+  const posts = (data.result as any[])
+    .filter(u => u.channel_post || u.edited_channel_post)
+    .map(u => {
+      const msg = u.channel_post ?? u.edited_channel_post;
+      const text = (msg.text ?? msg.caption ?? "").trim();
+      const chatTitle = msg.chat?.title ?? "Telegram Channel";
+      const chatUsername = msg.chat?.username ? `@${msg.chat.username}` : chatTitle;
+      const messageId = String(msg.message_id ?? u.update_id);
+      const date = msg.date ? new Date(msg.date * 1000).toISOString() : fetchedAt;
+      const isEdited = !!u.edited_channel_post;
+      // Build a public link if the channel has a username
+      const link = msg.chat?.username
+        ? `https://t.me/${msg.chat.username}/${msg.message_id}`
+        : null;
+
+      return { messageId, text, chatTitle, chatUsername, date, isEdited, link };
+    })
+    .filter(p => p.text && TELEGRAM_KEYWORDS.test(p.text)) // relevance gate
+    .filter(p => { // deduplicate by message id
+      if (seen.has(p.messageId)) return false;
+      seen.add(p.messageId);
+      return true;
+    })
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()) // newest first
+    .slice(0, 20); // cap at 20 cards
+
+  const res = new Response(JSON.stringify({ fetchedAt, posts }), {
+    status: 200,
+    headers: { 
+      "Content-Type": "application/json",
+      "Cache-Control": "s-maxage=300" // Cache for 5 minutes
+    },
+  });
+
+  await putCache(request, res, env, 300);
+  return res;
+}
+
+
+async function handleIntelligenceQuery(request: Request, env: Env): Promise<Response> {
+  const body = await request.json() as any;
+  const db = await rehydrateAaronDB(env);
+  
+  // Support basic where-clause queries
+  const results = db.query(body);
+  
+  return new Response(JSON.stringify({ results }), {
+    headers: { "Content-Type": "application/json" }
+  });
+}
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -395,19 +671,25 @@ export default {
 
     try {
       if (request.method === "GET" && url.pathname === "/api/news/fulltext") {
-        return await handleNewsFullText();
+        return await handleNewsFullText(request, env);
+      }
+      if (request.method === "POST" && url.pathname === "/api/intelligence/query") {
+        return await handleIntelligenceQuery(request, env);
       }
       if (request.method === "POST" && url.pathname === "/api/gemini/analyze") {
         return await handleGeminiAnalyze(request, env);
       }
       if (request.method === "GET" && url.pathname === "/api/binance/oil") {
-        return await handleBinanceOil();
+        return await handleBinanceOil(request, env);
       }
       if (request.method === "GET" && url.pathname === "/api/polymarket/markets") {
-        return await handlePolymarketMarkets();
+        return await handlePolymarketMarkets(request, env);
       }
       if (request.method === "GET" && url.pathname === "/api/maritime/hormuz") {
-        return await handleMaritimeHormuz();
+        return await handleMaritimeHormuz(request, env);
+      }
+      if (request.method === "GET" && url.pathname === "/api/telegram/feed") {
+        return await handleTelegramFeed(request, env);
       }
 
       // If it doesn't match our API, forward natively to the Cloudflare Pages/Assets bucket

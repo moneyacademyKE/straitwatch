@@ -568,3 +568,208 @@ input[type="range"] {
   line-height: 1.5;
   color: var(--ink);
 }
+
+/* -----------------------------
+   TELEGRAM INTELLIGENCE GRID
+   Two-row, horizontal scroll "tab" layout
+----------------------------- */
+.panel--telegram {
+  grid-column: span 12;
+  margin-top: 1rem;
+}
+
+.tg-grid {
+  display: grid;
+  grid-template-rows: repeat(2, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: min(380px, 85vw);
+  gap: 1.25rem;
+  overflow-x: auto;
+  padding: 0.5rem 0.25rem 1.5rem;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ink) transparent;
+}
+
+.tg-grid::-webkit-scrollbar {
+  height: 4px;
+}
+.tg-grid::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tg-grid::-webkit-scrollbar-thumb {
+  background-color: var(--ink);
+}
+
+.tg-card {
+  scroll-snap-align: start;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  position: relative;
+  transition: transform 200ms ease-out, box-shadow 200ms ease-out;
+}
+
+.tg-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.tg-card[data-tone="bull"] { border-left: 6px solid var(--bull); }
+.tg-card[data-tone="bear"] { border-left: 6px solid var(--bear); }
+
+.tg-card__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.tg-card__channel {
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--muted);
+  letter-spacing: 0.05em;
+}
+
+.tg-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tg-card__edited {
+  font-size: 0.65rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  background: var(--line);
+  color: var(--ink);
+  padding: 0.1rem 0.35rem;
+}
+
+.tg-card__time {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.tg-card__text {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tg-card__link {
+  margin-top: auto;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--ink);
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--line);
+  transition: color 150ms ease;
+}
+
+.tg-card__link:hover {
+  color: var(--accent);
+}
+
+.tg-empty {
+  padding: 3rem;
+  text-align: center;
+  background: var(--paper);
+  border: 1px dashed var(--line);
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* --- Evidence Bureau (AaronDB Facts) --- */
+.panel--facts {
+  grid-column: 1 / -1;
+}
+
+.fact-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-top: 1rem;
+}
+
+.fact-table th, .fact-table td {
+  padding: 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-color, rgba(255,255,255,0.1));
+}
+
+.fact-table th {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-dim, rgba(255,255,255,0.5));
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 10px;
+}
+
+.fact-table tr:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.fact-badge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-weight: 700;
+  font-size: 10px;
+  background: rgba(255,255,255,0.1);
+  color: #fff;
+  margin-right: 4px;
+  text-transform: uppercase;
+}
+
+.fact-badge--actor {
+  background: var(--accent-color, #f0c);
+  color: #000;
+}
+
+.fact-badge--action {
+  background: transparent;
+  border: 1px solid var(--accent-color, #f0c);
+  color: var(--accent-color, #f0c);
+}
+
+.fact-sentiment {
+  font-weight: bold;
+}
+
+.fact-sentiment--bullish { color: #00ff88; }
+.fact-sentiment--bearish { color: #ff3344; }
+.fact-sentiment--neutral { color: rgba(255,255,255,0.5); }
+
+.article-evidence {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(255,255,255,0.1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.article-evidence__tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--accent-color, #f0c);
+  opacity: 0.7;
+}

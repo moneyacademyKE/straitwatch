@@ -1,4 +1,16 @@
-# Project Learnings: StraitWatch
+# StraitWatch Engineering Learnings
+
+## 2026-04-19: Durable Geopolitical Intelligence (AaronDB + KV)
+
+### 🧠 The Intelligence Gap
+Passive news aggregation (JSON blobs) is "easy" but complex (tangled data). To reach a higher state of intelligence, we migrated to a **Fact-Based Architecture**.
+
+### 💡 Key Learnings
+- **Stateless Datalog**: You can rehydrate a pure logic engine (AaronDB) from D1 on every sub-millisecond request without perceptible latency, provided you limit rehydration to the "Fresh Working Set" (recent facts).
+- **Durable Caching (KV vs Cache API)**: The standard Cloudflare Cache API is an "opportunistic" tier. For critical intelligence feeds (Markets, Strait Status), **KV is superior** because it provides global consistency and durability that survives edge cache evictions.
+- **EAVT as the Universal Domain**: Representing geopolitical events as `:sw/actor`, `:sw/action`, and `:sw/sentiment` allows for cross-source correlation that raw JSON can never achieve.
+
+---
 
 ## Rich Hickey Architecture
 - **Simplicity vs Ease**: The original prototype was "easy" (everything in one file) but "complected" (logic mixed with DOM). The refactor moved toward "simple" (separated, composable parts).

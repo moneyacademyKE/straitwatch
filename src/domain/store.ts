@@ -28,6 +28,14 @@ export interface AppState {
   analysisUpdatedAt: Date | null;
   analysisError: string | null;
   analysisRequestId: number;
+
+  telegramStatus: "idle" | "loading" | "ready" | "error";
+  telegramPosts: any[];
+  telegramUpdatedAt: Date | null;
+
+  factsStatus: "idle" | "loading" | "ready" | "error";
+  facts: any[];
+  factsUpdatedAt: Date | null;
 }
 
 export type AppAction =
@@ -42,7 +50,14 @@ export type AppAction =
   | { type: "ANALYSIS_FETCH_SUCCESS"; payload: GeminiAnalysis }
   | { type: "ANALYSIS_FETCH_ERROR"; payload: string }
   | { type: "MARITIME_FETCH_SUCCESS"; payload: { incidents: any[]; fetchedAt: string } }
-  | { type: "MARITIME_FETCH_ERROR"; payload: string };
+  | { type: "MARITIME_FETCH_ERROR"; payload: string }
+  | { type: "TELEGRAM_FETCH_START" }
+  | { type: "TELEGRAM_FETCH_SUCCESS"; payload: { posts: any[]; fetchedAt: string } }
+  | { type: "TELEGRAM_FETCH_ERROR"; payload: string }
+  | { type: "FACTS_FETCH_START" }
+  | { type: "FACTS_FETCH_SUCCESS"; payload: { facts: any[]; fetchedAt: string } }
+  | { type: "FACTS_FETCH_ERROR"; payload: string }
+  | { type: "HYDRATE_STATE"; payload: Partial<AppState> };
 
 export function getInitialState(): AppState {
   return {
@@ -69,10 +84,16 @@ export function getInitialState(): AppState {
     maritimeUpdatedAt: null,
 
     analysisStatus: "idle",
-    analysisResult: null,
-    analysisUpdatedAt: null,
     analysisError: null,
     analysisRequestId: 0,
+
+    telegramStatus: "idle",
+    telegramPosts: [],
+    telegramUpdatedAt: null,
+
+    factsStatus: "idle",
+    facts: [],
+    factsUpdatedAt: null,
   };
 }
 
@@ -89,6 +110,18 @@ export function reduce(state: AppState, action: AppAction): AppState {
       };
     case "LIVE_NEWS_FETCH_ERROR":
       return { ...state, liveStatus: "error", lastError: action.payload };
+
+    case "FACTS_FETCH_START":
+      return { ...state, factsStatus: "loading" };
+    case "FACTS_FETCH_SUCCESS":
+      return { 
+        ...state, 
+        factsStatus: "ready", 
+        facts: action.payload.facts, 
+        factsUpdatedAt: new Date(action.payload.fetchedAt || Date.now()) 
+      };
+    case "FACTS_FETCH_ERROR":
+      return { ...state, factsStatus: "error" };
 
     case "MARKETS_FETCH_START":
       return { 
@@ -131,6 +164,21 @@ export function reduce(state: AppState, action: AppAction): AppState {
       return { ...state, maritimeStatus: "ready", maritimeIncidents: action.payload.incidents, maritimeUpdatedAt: new Date(action.payload.fetchedAt || Date.now()) };
     case "MARITIME_FETCH_ERROR":
       return { ...state, maritimeStatus: "error" };
+
+    case "TELEGRAM_FETCH_START":
+      return { ...state, telegramStatus: "loading" };
+    case "TELEGRAM_FETCH_SUCCESS":
+      return { 
+        ...state, 
+        telegramStatus: "ready", 
+        telegramPosts: action.payload.posts, 
+        telegramUpdatedAt: new Date(action.payload.fetchedAt || Date.now()) 
+      };
+    case "TELEGRAM_FETCH_ERROR":
+      return { ...state, telegramStatus: "error" };
+
+    case "HYDRATE_STATE":
+      return { ...state, ...action.payload };
 
     default:
       return state;
